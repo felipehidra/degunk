@@ -1,6 +1,6 @@
 # degunk 🧹
 
-**De-gunk your Mac.** Scan 113 known junk spots — Xcode leftovers, package-manager caches, browser blobs, chat-app media, VM disks — see what's actually eating your disk, and move what you pick to the **Trash**. Nothing is ever deleted outright.
+**De-gunk your Mac.** Scan 131 known junk spots — Xcode leftovers, package-manager caches, browser blobs, chat-app media, VM disks — see what's actually eating your disk, and move what you pick to the **Trash**. Nothing is ever deleted outright.
 
 ```
 $ degunk
@@ -55,7 +55,7 @@ Requires Go (`brew install go`). macOS only, by design.
 
 Flags:
 
-- `--scan-home` — also sweep your home directory for files/dirs ≥ 1 GB that live outside the curated targets (slower). `node_modules` directories under `~` are found in the normal scan already.
+- `--scan-home` — also sweep your home directory for files/dirs ≥ 1 GB that live outside the curated targets (slower). Project artifacts under `~` (`node_modules`, `.next`, `.dart_tool`, Flutter `build`) are found in the normal scan already.
 
 ## What it scans
 
@@ -68,7 +68,7 @@ Flags:
 - **System odds and ends** — logs, diagnostic reports, Quick Look thumbnails, Trash itself
 
 <details>
-<summary>Full list of all 113 targets</summary>
+<summary>Full list of all 131 targets</summary>
 
 | Target | Path | Wipe? |
 |---|---|---|
@@ -135,7 +135,7 @@ Flags:
 | Maven local repo | `~/.m2/repository` | safe to wipe |
 | Hugging Face cache | `~/.cache/huggingface` | safe to wipe |
 | PyTorch hub cache | `~/.cache/torch/hub` | safe to wipe |
-| Yarn Berry cache | `~/.yarn/berry/cache` | safe to wipe |
+| Yarn Berry cache | `~/.yarn/berry` | safe to wipe |
 | Bun install cache | `~/.bun/install/cache` | safe to wipe |
 | Deno cache | `~/Library/Caches/deno` | safe to wipe |
 | Composer cache | `~/.composer/cache` | safe to wipe |
@@ -185,6 +185,24 @@ Flags:
 | WhatsApp media | `~/Library/Group Containers/group.net.whatsapp.WhatsApp.shared/Message/Media` | ⚠ review first |
 | Google Drive cache | `~/Library/Application Support/Google/DriveFS` | ⚠ review first |
 | GarageBand sound library | `/Library/Application Support/GarageBand` | ⚠ review first |
+| Apple container data | `~/Library/Application Support/com.apple.container` | ⚠ review first |
+| nvm cache | `~/.nvm/.cache` | safe to wipe |
+| Gradle home | `~/.gradle` | ⚠ review first |
+| Android NDKs | `~/Library/Android/sdk/ndk` | ⚠ review first |
+| Android SDK downloads | `~/Library/Android/sdk/.downloadIntermediates` | safe to wipe |
+| Dart analysis cache | `~/.dartServer` | safe to wipe |
+| Homebrew nginx logs | `/opt/homebrew/var/log/nginx` | safe to wipe |
+| Claude Code versions | `~/.local/share/claude/versions` | ⚠ review first |
+| VS Code extension cache | `~/Library/Application Support/Code/CachedExtensionVSIXs` | safe to wipe |
+| VS Code extensions | `~/.vscode/extensions` | ⚠ review first |
+| Google Updater cache | `~/Library/Application Support/Google/GoogleUpdater/crx_cache` | safe to wipe |
+| Codex runtimes | `~/.cache/codex-runtimes` | ⚠ review first |
+| Chromium crash dumps | `~/Library/Application Support/Chromium/Crashpad` | safe to wipe |
+| Xcode documentation cache | `~/Library/Developer/Xcode/DocumentationCache` | safe to wipe |
+| Rancher Desktop data | `~/Library/Application Support/rancher-desktop` | ⚠ review first |
+| Python virtualenvs | `~/.virtualenvs` | ⚠ review first |
+| Screaming Frog data | `~/.ScreamingFrogSEOSpider` | ⚠ review first |
+| Antigravity data | `~/.antigravity` | ⚠ review first |
 
 </details>
 

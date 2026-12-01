@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -97,7 +98,7 @@ var targets = []CleanTarget{
 	{"Maven local repo", "~/.m2/repository", "Maven local artifact repository", true},
 	{"Hugging Face cache", "~/.cache/huggingface", "Hugging Face model/dataset cache", true},
 	{"PyTorch hub cache", "~/.cache/torch/hub", "PyTorch hub model cache", true},
-	{"Yarn Berry cache", "~/.yarn/berry/cache", "Yarn 2+ (Berry) package cache", true},
+	{"Yarn Berry cache", "~/.yarn/berry", "Yarn 2+ (Berry) package cache and metadata – re-downloaded on next install", true},
 	{"Bun install cache", "~/.bun/install/cache", "Bun JS runtime install cache", true},
 	{"Deno cache", "~/Library/Caches/deno", "Deno runtime cache", true},
 	{"Composer cache", "~/.composer/cache", "PHP Composer package cache", true},
@@ -147,6 +148,24 @@ var targets = []CleanTarget{
 	{"WhatsApp media", "~/Library/Group Containers/group.net.whatsapp.WhatsApp.shared/Message/Media", "WhatsApp chat photos/videos – REVIEW (not regenerable)", false},
 	{"Google Drive cache", "~/Library/Application Support/Google/DriveFS", "Google Drive local content cache – REVIEW (offline files live here)", false},
 	{"GarageBand sound library", "/Library/Application Support/GarageBand", "GarageBand instruments/loops – REVIEW (re-download via GarageBand)", false},
+	{"Apple container data", "~/Library/Application Support/com.apple.container", "Apple 'container' CLI images and VMs – REVIEW (run 'container system stop' first; images must be re-pulled)", false},
+	{"nvm cache", "~/.nvm/.cache", "nvm download and source-build cache (installed versions live in ~/.nvm/versions)", true},
+	{"Gradle home", "~/.gradle", "Gradle temp files, daemon logs and toolchain JDKs – REVIEW", false},
+	{"Android NDKs", "~/Library/Android/sdk/ndk", "Installed Android NDK versions – REVIEW (keep the one your projects use)", false},
+	{"Android SDK downloads", "~/Library/Android/sdk/.downloadIntermediates", "Interrupted Android SDK downloads", true},
+	{"Dart analysis cache", "~/.dartServer", "Dart analysis server cache – rebuilt by the IDE", true},
+	{"Homebrew nginx logs", "/opt/homebrew/var/log/nginx", "nginx access/error logs – recreated when nginx restarts", true},
+	{"Claude Code versions", "~/.local/share/claude/versions", "Claude Code binaries – REVIEW (keep the one ~/.local/bin/claude links to)", false},
+	{"VS Code extension cache", "~/Library/Application Support/Code/CachedExtensionVSIXs", "VS Code downloaded extension packages", true},
+	{"VS Code extensions", "~/.vscode/extensions", "Installed VS Code extensions – REVIEW (dot-prefixed UUID dirs are leftover partial installs)", false},
+	{"Google Updater cache", "~/Library/Application Support/Google/GoogleUpdater/crx_cache", "Google Updater download cache", true},
+	{"Codex runtimes", "~/.cache/codex-runtimes", "Codex runtimes – REVIEW (codex-runtime-install-* dirs are leftover installs)", false},
+	{"Chromium crash dumps", "~/Library/Application Support/Chromium/Crashpad", "Chromium crash reports, often left by browser automation", true},
+	{"Xcode documentation cache", "~/Library/Developer/Xcode/DocumentationCache", "Xcode documentation index – rebuilt by Xcode", true},
+	{"Rancher Desktop data", "~/Library/Application Support/rancher-desktop", "Rancher Desktop VM data – REVIEW", false},
+	{"Python virtualenvs", "~/.virtualenvs", "virtualenvwrapper environments – REVIEW (must be recreated to use again)", false},
+	{"Screaming Frog data", "~/.ScreamingFrogSEOSpider", "Screaming Frog crawl data and settings – REVIEW", false},
+	{"Antigravity data", "~/.antigravity", "Antigravity editor extensions and settings – REVIEW", false},
 }
 
 // expandHome replaces a leading ~ with the user's home directory.
@@ -161,7 +180,16 @@ func expandHome(p string) string {
 	return p
 }
 
-// dirSize walks a directory and returns its total size in bytes.
+// diskUsage returns the bytes a file actually occupies on disk. Sparse files
+// (VM disk images) can have an apparent size hundreds of GB larger than this.
+func diskUsage(info os.FileInfo) int64 {
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		return st.Blocks * 512
+	}
+	return info.Size()
+}
+
+// dirSize walks a directory and returns its total on-disk size in bytes.
 // Permission errors are skipped silently so one unreadable subtree
 // doesn't abort the whole scan.
 func dirSize(path string) (int64, error) {
@@ -171,7 +199,7 @@ func dirSize(path string) (int64, error) {
 			return nil // skip unreadable entries
 		}
 		if !info.IsDir() {
-			total += info.Size()
+			total += diskUsage(info)
 		}
 		return nil
 	})
@@ -242,16 +270,16 @@ func scanTargets(minSize int64) ([]FileEntry, map[string]bool) {
 			} else {
 				fi, err := c.Info()
 				if err == nil {
-					size = fi.Size()
+					size = diskUsage(fi)
 				}
 			}
 			targetTotal += size
 
-			// Skip listing this child if another target covers it directly —
-			// its dedicated target will scan its grandchildren. The size still
-			// contributes to this target's total, so the per-target summary
-			// remains accurate.
-			if targetPaths[filepath.Clean(childPath)] {
+			// Skip listing this child if it is, or contains, another target —
+			// that target lists its own children. The size still contributes
+			// to this target's total, so the per-target summary remains
+			// accurate.
+			if containsTarget(childPath, targetPaths) {
 				continue
 			}
 
@@ -331,7 +359,7 @@ func scanHome(threshold int64, skip map[string]bool) []FileEntry {
 		} else {
 			fi, err := c.Info()
 			if err == nil {
-				size = fi.Size()
+				size = diskUsage(fi)
 			}
 		}
 		if size < threshold {
@@ -379,7 +407,7 @@ func scanHomeOneLevel(parent string, threshold int64, skip map[string]bool) []Fi
 		} else {
 			fi, err := c.Info()
 			if err == nil {
-				size = fi.Size()
+				size = diskUsage(fi)
 			}
 		}
 		if size >= threshold {
@@ -394,10 +422,29 @@ func scanHomeOneLevel(parent string, threshold int64, skip map[string]bool) []Fi
 	return entries
 }
 
-// scanNodeModules walks ~ recursively and returns every node_modules directory
-// >= minSize. It prunes the walk at each node_modules it finds (no nested
+// projectArtifact returns the category of a regenerable project directory
+// (dependencies or build output), or "" if path isn't one.
+func projectArtifact(path string) string {
+	switch filepath.Base(path) {
+	case "node_modules":
+		return "node_modules"
+	case ".next":
+		return "Next.js build"
+	case ".dart_tool":
+		return "Dart tool cache"
+	case "build":
+		// Too generic on its own; only match inside a Flutter/Dart project.
+		if _, err := os.Stat(filepath.Join(filepath.Dir(path), "pubspec.yaml")); err == nil {
+			return "Flutter build"
+		}
+	}
+	return ""
+}
+
+// scanProjectArtifacts walks ~ recursively and returns every project artifact
+// directory >= minSize. It prunes the walk at each one it finds (no nested
 // scanning) and skips Library, .Trash, VCS dirs, and curated target paths.
-func scanNodeModules(minSize int64, skip map[string]bool) []FileEntry {
+func scanProjectArtifacts(minSize int64, skip map[string]bool) []FileEntry {
 	var entries []FileEntry
 
 	home, err := os.UserHomeDir()
@@ -415,7 +462,7 @@ func scanNodeModules(minSize int64, skip map[string]bool) []FileEntry {
 
 		name := d.Name()
 
-		// Skip dirs that never contain useful node_modules.
+		// Skip dirs that never contain useful project artifacts.
 		if path != home {
 			switch name {
 			case "Library", ".Trash", ".git", ".hg", ".svn":
@@ -428,17 +475,17 @@ func scanNodeModules(minSize int64, skip map[string]bool) []FileEntry {
 			return filepath.SkipDir
 		}
 
-		if name == "node_modules" {
+		if target := projectArtifact(path); target != "" {
 			size, _ := dirSize(path)
 			if size >= minSize {
 				entries = append(entries, FileEntry{
 					Path:   path,
 					Size:   size,
 					IsDir:  true,
-					Target: "node_modules",
+					Target: target,
 				})
 			}
-			return filepath.SkipDir // don't descend into node_modules
+			return filepath.SkipDir // don't descend into artifacts
 		}
 
 		return nil
@@ -537,7 +584,10 @@ func newPickerModel(entries []FileEntry) pickerModel {
 	for _, t := range targets {
 		safeMap[t.Name] = t.SafeToWipe
 	}
-	safeMap["node_modules"] = true
+	// "Flutter build" is left out on purpose: it may hold release APKs/IPAs.
+	for _, name := range []string{"node_modules", "Next.js build", "Dart tool cache"} {
+		safeMap[name] = true
+	}
 	return pickerModel{
 		entries: entries,
 		checked: make([]bool, len(entries)),
@@ -730,13 +780,13 @@ func main() {
 	entries, targetPaths := scanTargets(minSize)
 
 	fmt.Println()
-	fmt.Println("Scanning for node_modules under ~ (may take a moment)...")
+	fmt.Println("Scanning for project artifacts (node_modules, .next, .dart_tool, Flutter build) under ~ (may take a moment)...")
 	fmt.Println()
-	nodeEntries := scanNodeModules(minSize, targetPaths)
-	for _, e := range nodeEntries {
-		fmt.Printf("  [node_modules] found %s (%s)\n", e.Path, humanSize(e.Size))
+	artifactEntries := scanProjectArtifacts(minSize, targetPaths)
+	for _, e := range artifactEntries {
+		fmt.Printf("  [%s] found %s (%s)\n", e.Target, e.Path, humanSize(e.Size))
 	}
-	entries = append(entries, nodeEntries...)
+	entries = append(entries, artifactEntries...)
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i].Size > entries[j].Size
 	})
